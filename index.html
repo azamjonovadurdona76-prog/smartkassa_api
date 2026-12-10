@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SmartKassa API — Shaxsiy va oilaviy moliya trekeri</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <span class="badge">22-Amaliy • 3-Variant</span>
+        <h1>SmartKassa API — Bulutli Moliya Trekeri</h1>
+        <p class="subtitle">Google Sheets REST API + O‘zbekiston Markaziy banki (CBU.uz) jonli valyuta kurslari</p>
+      </div>
+      <div class="rates-box" id="ratesBox">
+        <div class="rate-pill">USD: <strong id="usdRate">Yuklanmoqda...</strong></div>
+        <div class="rate-pill">EUR: <strong id="eurRate">Yuklanmoqda...</strong></div>
+        <small id="rateDate" class="rate-date">CBU.uz API</small>
+      </div>
+    </header>
+
+    <!-- Error Banner + Retry -->
+    <div id="errorBanner" class="error-banner" hidden role="alert">
+      <span id="errorText">Server bilan aloqa o‘rnatishda xatolik yuz berdi.</span>
+      <button type="button" id="retryBtn" class="btn-retry">Qayta urinish (Retry)</button>
+    </div>
+
+    <!-- Statistik kartochkalar + Valyuta konvertori -->
+    <section class="stats-grid" aria-label="Moliyaviy ko'rsatkichlar">
+      <article class="stat-card balance">
+        <span class="stat-label">Joriy balans</span>
+        <strong class="stat-value" id="balansUzs">0 so‘m</strong>
+        <span class="stat-sub" id="balansUsd">≈ $0.00 USD</span>
+      </article>
+      <article class="stat-card income">
+        <span class="stat-label">Jami kirim</span>
+        <strong class="stat-value" id="jamiKirim">0 so‘m</strong>
+        <span class="stat-sub" id="kirimUsd">≈ $0.00 USD</span>
+      </article>
+      <article class="stat-card expense">
+        <span class="stat-label">Jami chiqim</span>
+        <strong class="stat-value" id="jamiChiqim">0 so‘m</strong>
+        <span class="stat-sub" id="chiqimUsd">≈ $0.00 USD</span>
+      </article>
+      <article class="stat-card converter">
+        <span class="stat-label">Tezkor konvertor (CBU.uz)</span>
+        <div class="conv-row">
+          <input type="number" id="convAmount" value="100" min="0" step="any" />
+          <select id="convDirection">
+            <option value="USD_TO_UZS">USD → UZS</option>
+            <option value="UZS_TO_USD">UZS → USD</option>
+            <option value="EUR_TO_UZS">EUR → UZS</option>
+          </select>
+        </div>
+        <strong class="conv-result" id="convResult">0 so‘m</strong>
+      </article>
+    </section>
+
+    <main class="main-grid">
+      <!-- Yangi tranzaksiya formasi (POST) -->
+      <section class="card">
+        <h2>Yangi operatsiya qo‘shish</h2>
+        <form id="txForm">
+          <div class="row-2">
+            <div class="field">
+              <label for="tur">Tranzaksiya turi *</label>
+              <select id="tur" required>
+                <option value="Chiqim">Chiqim (-)</option>
+                <option value="Kirim">Kirim (+)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="kategoriya">Kategoriya *</label>
+              <select id="kategoriya" required>
+                <option value="Oziq-ovqat">Oziq-ovqat</option>
+                <option value="Transport">Transport</option>
+                <option value="Kommunal">Kommunal</option>
+                <option value="Stipendiya">Stipendiya</option>
+                <option value="Maosh">Maosh</option>
+                <option value="Boshqa">Boshqa</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="summa">Summa *</label>
+              <input type="number" id="summa" placeholder="Masalan: 150000" min="0.01" step="any" required />
+            </div>
+            <div class="field">
+              <label for="valyuta">Valyuta *</label>
+              <select id="valyuta">
+                <option value="UZS">UZS (so‘m)</option>
+                <option value="USD">USD ($)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="sana">Sana *</label>
+            <input type="date" id="sana" required />
+          </div>
+
+          <div class="field">
+            <label for="izoh">Izoh *</label>
+            <input type="text" id="izoh" placeholder="Masalan: Tushlik yoki oylik stipendiya" required />
+          </div>
+
+          <button type="submit" id="submitBtn" class="btn-primary">Google Sheets’ga saqlash</button>
+        </form>
+
+        <!-- Kategoriyalar bo'yicha xarajat ulushi -->
+        <div class="chart-box">
+          <h3>Kategoriyalar bo‘yicha xarajatlar ulushi</h3>
+          <div id="categoryBars" class="bars-list"></div>
+        </div>
+      </section>
+
+      <!-- Tranzaksiyalar tarixi (GET / Filter / Search / Sort / DELETE) -->
+      <section class="card">
+        <div class="history-header">
+          <h2>Tranzaksiyalar tarixi (<span id="txCount">0</span>)</h2>
+          <button type="button" id="refreshBtn" class="btn-secondary">Yangilash (GET)</button>
+        </div>
+
+        <div class="filters-grid">
+          <input type="search" id="searchInput" placeholder="Izoh yoki kategoriya bo‘yicha qidirish..." />
+          <input type="month" id="filterMonth" title="Oy bo‘yicha filtrlash" />
+          <select id="filterCategory">
+            <option value="ALL">Barcha kategoriyalar</option>
+            <option value="Oziq-ovqat">Oziq-ovqat</option>
+            <option value="Transport">Transport</option>
+            <option value="Kommunal">Kommunal</option>
+            <option value="Stipendiya">Stipendiya</option>
+            <option value="Maosh">Maosh</option>
+            <option value="Boshqa">Boshqa</option>
+          </select>
+          <select id="sortSelect">
+            <option value="DATE_DESC">Sana: Yangilari oldin</option>
+            <option value="DATE_ASC">Sana: Eskilari oldin</option>
+            <option value="AMOUNT_DESC">Summa: Kattadan kichikka</option>
+            <option value="AMOUNT_ASC">Summa: Kichikdan kattaga</option>
+          </select>
+        </div>
+
+        <!-- Loading Skeleton / Spinner -->
+        <div id="loadingBox" class="loading-box" hidden>
+          <div class="spinner"></div>
+          <span>Google Sheets bazasidan ma’lumotlar yuklanmoqda...</span>
+        </div>
+
+        <!-- Empty State -->
+        <div id="emptyState" class="empty-state" hidden>
+          <p>Hozircha mos tranzaksiyalar topilmadi. Yangi kirim yoki chiqim qo‘shing!</p>
+        </div>
+
+        <div class="table-wrap" id="tableWrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Sana</th>
+                <th>Tur</th>
+                <th>Kategoriya</th>
+                <th>Summa</th>
+                <th>Izoh</th>
+                <th>Amal</th>
+              </tr>
+            </thead>
+            <tbody id="txTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
